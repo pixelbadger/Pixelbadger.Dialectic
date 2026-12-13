@@ -1,0 +1,26 @@
+{
+  "name": "dialectic",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.8.1",
+  "scripts": {
+    "build": "tsc -b && pnpm templates:build && pnpm --filter @dialectic/client build",
+    "templates:build": "node packages/server/src/templates/build-cli.ts",
+    "test": "vitest run --project unit --project client",
+    "test:live": "vitest run --project live --passWithNoTests",
+    "e2e": "playwright test --pass-with-no-tests",
+    "lint": "biome check .",
+    "dev": "node packages/server/src/main.ts",
+    "start": "node packages/server/src/main.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@playwright/test": "1.65.1",
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

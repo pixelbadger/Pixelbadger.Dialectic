@@ -1,0 +1,9 @@
+node_modules/
+data/
+templates/build/
+dist/
+test-results/
+playwright-report/
+*.sqlite
+*.tsbuildinfo
+dist-types/
