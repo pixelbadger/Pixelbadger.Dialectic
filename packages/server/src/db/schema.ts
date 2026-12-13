@@ -101,7 +101,7 @@ CREATE TABLE evidence (
   proposition_id TEXT NOT NULL,
   kind TEXT NOT NULL,
   speaker_id TEXT NOT NULL,
-  disposition TEXT NOT NULL CHECK (disposition IN ('applied', 'rejected_by_fact', 'invalid', 'duplicate')),
+  disposition TEXT NOT NULL CHECK (disposition IN ('applied', 'rejected_by_fact', 'invalid', 'duplicate', 'self')),
   PRIMARY KEY (dialogue_id, seq)
 ) STRICT;
 
