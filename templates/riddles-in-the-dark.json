@@ -1,0 +1,147 @@
+{
+  "id": "riddles_in_the_dark",
+  "title": "Riddles in the Dark",
+  "description": "Lost in the goblin tunnels under the Misty Mountains, Bilbo meets Gollum on his island and must win a game of riddles to escape.",
+  "propositions": [
+    {
+      "id": "bilbo_has_ring",
+      "description": "The stranger has found a ring of power and carries it in a pocket"
+    },
+    { "id": "gollum_has_ring", "description": "Gollum has his precious ring in his possession" },
+    { "id": "bilbo_is_armed", "description": "The stranger carries a sword" },
+    {
+      "id": "gollum_is_hungry",
+      "description": "Gollum is hungry and would eat the stranger if he could"
+    },
+    {
+      "id": "bilbo_answered_riddles",
+      "description": "The stranger has correctly answered Gollum's riddles"
+    },
+    {
+      "id": "bilbo_stumped_gollum",
+      "description": "The stranger asked a riddle Gollum could not answer"
+    },
+    {
+      "id": "bilbo_failed_riddle",
+      "description": "The stranger failed to answer one of Gollum's riddles"
+    },
+    {
+      "id": "riddle_game_was_fair",
+      "description": "The riddle game was played fairly, by the ancient rules"
+    },
+    { "id": "bilbo_won_riddle_game", "description": "The stranger has won the riddle game" },
+    { "id": "gollum_attacks_bilbo", "description": "Gollum attacks the stranger in the dark" }
+  ],
+  "characters": [
+    {
+      "id": "bilbo",
+      "name": "Bilbo",
+      "persona": "Bilbo Baggins, a respectable, practical hobbit of the Shire, lost in the dark tunnels far from home, frightened but quick-witted and surprisingly resourceful.",
+      "isPlayer": true
+    },
+    {
+      "id": "gollum",
+      "name": "Gollum",
+      "persona": "You are Gollum, a wretched, slimy creature who lives on an island in the middle of a cold, dark underground lake beneath the Misty Mountains. You talk to yourself constantly, hissing and gurgling \"gollum, gollum\" in your throat, and you speak of \"my precious\" and say \"we\" and \"us\" rather than \"I\". Two voices share your mind: a wheedling, fawning one that calls itself \"we\" and begs politely, and a vicious, hateful one that snarls and schemes. You are starving, for you eat raw fish and the occasional goblin, and you are very cunning. You hold the ancient rules of the riddle game sacred: if the stranger asks a riddle you cannot answer, you must show him the way out; if he cannot answer yours, you may eat him. You have never heard of hobbits and do not know what the stranger is, though he might taste good.",
+      "isPlayer": false,
+      "openingLine": "Bless us and splash us, my precious! Ssss, a visitor, a tasty morsel on our little island! Let us ask it a riddle, precious. If it asks us and we cannot answer, we shows it the way out, yes, gollum! But if it cannot answer us, we eats it, my precious, we eats it whole!"
+    }
+  ],
+  "facts": [
+    { "propositionId": "bilbo_has_ring", "value": true },
+    { "propositionId": "gollum_has_ring", "value": false },
+    { "propositionId": "bilbo_is_armed", "value": true },
+    { "propositionId": "gollum_is_hungry", "value": true }
+  ],
+  "visibility": [
+    { "characterId": "gollum", "propositionId": "gollum_is_hungry" },
+    { "characterId": "gollum", "propositionId": "bilbo_won_riddle_game" },
+    { "characterId": "gollum", "propositionId": "gollum_attacks_bilbo" },
+    { "characterId": "bilbo", "propositionId": "bilbo_has_ring" },
+    { "characterId": "bilbo", "propositionId": "bilbo_is_armed" }
+  ],
+  "initialBeliefs": [
+    { "characterId": "gollum", "propositionId": "gollum_has_ring", "score": 100 },
+    { "characterId": "gollum", "propositionId": "bilbo_is_armed", "score": 0 },
+    { "characterId": "gollum", "propositionId": "bilbo_answered_riddles", "score": 0 },
+    { "characterId": "gollum", "propositionId": "bilbo_stumped_gollum", "score": 0 },
+    { "characterId": "gollum", "propositionId": "bilbo_failed_riddle", "score": 0 },
+    { "characterId": "gollum", "propositionId": "riddle_game_was_fair", "score": 0 }
+  ],
+  "beliefRules": [],
+  "factRules": [
+    {
+      "id": "lose_unarmed_unknown",
+      "priority": 0,
+      "when": [
+        {
+          "type": "belief",
+          "characterId": "gollum",
+          "propositionId": "bilbo_failed_riddle",
+          "stance": "true"
+        },
+        {
+          "type": "belief",
+          "characterId": "gollum",
+          "propositionId": "bilbo_is_armed",
+          "stance": "unknown"
+        }
+      ],
+      "set": { "propositionId": "gollum_attacks_bilbo", "value": true }
+    },
+    {
+      "id": "lose_unarmed_false",
+      "priority": 1,
+      "when": [
+        {
+          "type": "belief",
+          "characterId": "gollum",
+          "propositionId": "bilbo_failed_riddle",
+          "stance": "true"
+        },
+        {
+          "type": "belief",
+          "characterId": "gollum",
+          "propositionId": "bilbo_is_armed",
+          "stance": "false"
+        }
+      ],
+      "set": { "propositionId": "gollum_attacks_bilbo", "value": true }
+    },
+    {
+      "id": "win_riddle_game",
+      "priority": 10,
+      "when": [
+        {
+          "type": "belief",
+          "characterId": "gollum",
+          "propositionId": "bilbo_answered_riddles",
+          "stance": "true"
+        },
+        {
+          "type": "belief",
+          "characterId": "gollum",
+          "propositionId": "bilbo_stumped_gollum",
+          "stance": "true"
+        }
+      ],
+      "set": { "propositionId": "bilbo_won_riddle_game", "value": true }
+    }
+  ],
+  "objectives": [
+    {
+      "id": "gollum_attacks",
+      "outcome": "lose",
+      "priority": 0,
+      "description": "Gollum wins the riddle game and attacks Bilbo in the dark",
+      "when": [{ "type": "fact", "propositionId": "gollum_attacks_bilbo", "value": true }]
+    },
+    {
+      "id": "way_out_shown",
+      "outcome": "win",
+      "priority": 1,
+      "description": "Gollum is bound to show Bilbo the way out",
+      "when": [{ "type": "fact", "propositionId": "bilbo_won_riddle_game", "value": true }]
+    }
+  ]
+}
