@@ -13,7 +13,7 @@
     "test:live": "vitest run --project live --passWithNoTests",
     "e2e": "playwright test --pass-with-no-tests",
     "lint": "biome check .",
-    "dev": "node packages/server/src/main.ts",
+    "dev": "node scripts/dev.ts",
     "start": "node packages/server/src/main.ts"
   },
   "devDependencies": {
