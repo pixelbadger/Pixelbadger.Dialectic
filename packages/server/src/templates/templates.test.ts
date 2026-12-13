@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -6,7 +6,8 @@ import type { Template } from "@dialectic/shared";
 import { afterEach, describe, expect, test } from "vitest";
 import { fixtureTemplate } from "../__fixtures__/fixture-template.ts";
 import { GameDb } from "../db/game-db.ts";
-import { ensureTemplatesBuilt, writeTemplateDb } from "./build.ts";
+import { GameStore } from "../db/game-store.ts";
+import { ensureTemplatesBuilt, templateBuildKey, writeTemplateDb } from "./build.ts";
 import { compileTemplate, TemplateError, templateToEngineState } from "./compile.ts";
 
 const dirs: string[] = [];
@@ -291,6 +292,82 @@ describe("ensureTemplatesBuilt", () => {
     });
     after.close();
     expect(readFileSync(join(templates, "alpha.json"), "utf8")).toContain("Alpha 2");
+  });
+
+  describe("build_key staleness (D19)", () => {
+    const prep = () => {
+      const { templates, build } = setup();
+      const src = JSON.stringify({ ...fixtureTemplate(), id: "alpha", title: "Alpha" });
+      writeFileSync(join(templates, "alpha.json"), src);
+      ensureTemplatesBuilt(templates, build);
+      const path = join(build, "alpha.sqlite");
+      const edit = (sql: string) => {
+        const db = new DatabaseSync(path);
+        db.exec(sql);
+        db.close();
+      };
+      const key = () => {
+        const db = new DatabaseSync(path);
+        try {
+          return (
+            db.prepare("SELECT value FROM meta WHERE key='build_key'").get() as
+              | { value: string }
+              | undefined
+          )?.value;
+        } finally {
+          db.close();
+        }
+      };
+      return { templates, build, src, path, edit, key };
+    };
+
+    test("build stores build_key = templateBuildKey(source) next to source_sha256", () => {
+      const { src, key } = prep();
+      expect(key()).toBe(templateBuildKey(src));
+      expect(key()).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    test("a build lacking build_key is rebuilt", () => {
+      const { templates, build, src, edit, key } = prep();
+      edit("DELETE FROM meta WHERE key='build_key'");
+      expect(key()).toBeUndefined();
+      ensureTemplatesBuilt(templates, build);
+      expect(key()).toBe(templateBuildKey(src));
+    });
+
+    test("a build with a different build_key is rebuilt", () => {
+      const { templates, build, src, edit, key } = prep();
+      edit("UPDATE meta SET value='old' WHERE key='build_key'");
+      ensureTemplatesBuilt(templates, build);
+      expect(key()).toBe(templateBuildKey(src));
+    });
+
+    test("an up-to-date build is not rewritten", () => {
+      const { templates, build, path } = prep();
+      const before = statSync(path, { bigint: true });
+      ensureTemplatesBuilt(templates, build);
+      const after = statSync(path, { bigint: true });
+      expect(after.ino).toBe(before.ino);
+      expect(after.mtimeNs).toBe(before.mtimeNs);
+    });
+
+    test("a game created after a forced rebuild has the current dialogues columns", () => {
+      const { templates, build, edit } = prep();
+      edit("UPDATE meta SET value='old' WHERE key='build_key'");
+      ensureTemplatesBuilt(templates, build);
+      const store = new GameStore({ dataDir: join(build, "..", "data"), buildDir: build });
+      const id = store.createGame("alpha");
+      const db = new DatabaseSync(join(build, "..", "data", "games", `${id}.sqlite`));
+      try {
+        const cols = (db.prepare("PRAGMA table_info(dialogues)").all() as { name: string }[]).map(
+          (c) => c.name,
+        );
+        expect(cols).toContain("resolved_game_status");
+        expect(cols).toContain("resolved_outcome_objective_id");
+      } finally {
+        db.close();
+      }
+    });
   });
 
   test("invalid template throws a TemplateError naming the file and path", () => {

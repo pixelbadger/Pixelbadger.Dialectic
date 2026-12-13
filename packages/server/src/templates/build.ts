@@ -7,7 +7,12 @@ import { DDL } from "../db/schema.ts";
 import { compileTemplate, TemplateError } from "./compile.ts";
 
 /** Writes a fresh template database (DDL, rows, meta) to `outPath`. The file must not exist. */
-export function writeTemplateDb(template: Template, sourceSha256: string, outPath: string): void {
+export function writeTemplateDb(
+  template: Template,
+  sourceSha256: string,
+  outPath: string,
+  buildKey?: string,
+): void {
   const db = new DatabaseSync(outPath);
   try {
     db.exec("PRAGMA foreign_keys = ON");
@@ -24,6 +29,7 @@ export function writeTemplateDb(template: Template, sourceSha256: string, outPat
         ["source_sha256", sourceSha256],
         ["game_status", "active"],
       ];
+      if (buildKey !== undefined) meta.push(["build_key", buildKey]);
       for (const [k, v] of meta) run("INSERT INTO meta (key, value) VALUES (?, ?)", k, v);
       template.propositions.forEach((p, i) => {
         run(
@@ -108,11 +114,22 @@ export function writeTemplateDb(template: Template, sourceSha256: string, outPat
   }
 }
 
-function builtHash(path: string): string | null {
+/** Staleness key of a template build: source bytes + DDL + schema version, so schema changes force a rebuild. */
+export function templateBuildKey(sourceBytes: Buffer | string): string {
+  return createHash("sha256")
+    .update(sourceBytes)
+    .update("\n")
+    .update(DDL)
+    .update("\n")
+    .update(String(SCHEMA_VERSION))
+    .digest("hex");
+}
+
+function builtKey(path: string): string | null {
   try {
     const db = new DatabaseSync(path, { readOnly: true });
     try {
-      const row = db.prepare("SELECT value FROM meta WHERE key = 'source_sha256'").get() as
+      const row = db.prepare("SELECT value FROM meta WHERE key = 'build_key'").get() as
         | { value: string }
         | undefined;
       return row?.value ?? null;
@@ -148,11 +165,12 @@ export function ensureTemplatesBuilt(templatesDir: string, buildDir: string): Te
       throw e;
     }
     const out = join(buildDir, `${template.id}.sqlite`);
-    if (builtHash(out) !== sha) {
+    const key = templateBuildKey(bytes);
+    if (builtKey(out) !== key) {
       const tmp = `${out}.${process.pid}.tmp`;
       rmSync(tmp, { force: true });
       try {
-        writeTemplateDb(template, sha, tmp);
+        writeTemplateDb(template, sha, tmp, key);
         renameSync(tmp, out);
       } finally {
         rmSync(tmp, { force: true });
