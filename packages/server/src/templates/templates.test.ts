@@ -78,6 +78,10 @@ describe("compileTemplate (AC2)", () => {
     expect(paths).toContain("visibility[0].characterId");
     expect(paths).toContain("beliefRules[1].speakerId");
     expect(paths).toContain("factRules[0].when[0].characterId");
+    const msg = (path: string) => issues.find((i) => i.path === path)?.message;
+    expect(msg("visibility[0].characterId")).toBe('unknown character "x_char"');
+    expect(msg("beliefRules[1].speakerId")).toBe('unknown character "x_speaker"');
+    expect(msg("factRules[0].when[0].characterId")).toBe('unknown character "x_bel"');
   });
 
   test("player count must be exactly 1, and at least one non-player", () => {
@@ -135,6 +139,23 @@ describe("compileTemplate (AC2)", () => {
       "objectives[2].id",
     ])
       expect(paths).toContain(p);
+    const msg = (path: string) => issues.find((i) => i.path === path)?.message;
+    expect(msg("propositions[6].id")).toBe('duplicate id "door_is_open"');
+    expect(msg("characters[3].id")).toBe('duplicate id "guard"');
+    expect(msg("factRules[3].id")).toMatch(/^duplicate id "[a-z_]+"$/);
+    expect(msg("objectives[2].id")).toMatch(/^duplicate id "[a-z_]+"$/);
+  });
+
+  test("objective with an empty when is rejected; a fact rule with an empty when is allowed (D3)", () => {
+    const issues = issuesOf((t) => {
+      t.objectives[1].when = [];
+    });
+    expect(issues).toEqual([
+      { path: "objectives[1].when", message: "objective must have at least one condition" },
+    ]);
+    const t = structuredClone(fixtureTemplate());
+    t.factRules[0].when = [];
+    expect(() => compileTemplate(t)).not.toThrow();
   });
 
   test("player may not hold beliefs or belief rules; one fact per proposition", () => {

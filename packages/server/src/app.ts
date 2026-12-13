@@ -60,6 +60,37 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     store.close();
   });
 
+  // Bodiless routes must accept an empty body even when content-type is application/json.
+  app.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body, done) => {
+    const text = (body as string).trim();
+    if (text === "") return done(null, undefined);
+    try {
+      done(null, JSON.parse(text));
+    } catch (e) {
+      done(
+        badRequest(`invalid JSON body: ${e instanceof Error ? e.message : String(e)}`),
+        undefined,
+      );
+    }
+  });
+
+  const allowedHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
+  app.addHook("onRequest", async (req, reply) => {
+    const host = req.headers.host;
+    let hostname = "";
+    if (host) {
+      try {
+        hostname = new URL(`http://${host}`).hostname.toLowerCase();
+      } catch {
+        hostname = "";
+      }
+    }
+    if (!allowedHosts.has(hostname))
+      return reply
+        .status(403)
+        .send({ error: { code: "invalid_request", message: "forbidden host" } });
+  });
+
   const send = (status: number, body: ApiError) => ({ status, body });
   app.setErrorHandler((err: unknown, req, reply) => {
     let out: { status: number; body: ApiError };

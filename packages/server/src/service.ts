@@ -202,7 +202,7 @@ export class GameService {
   async end(gameId: string, dialogueId: number): Promise<Dialogue> {
     const game = this.open(gameId);
     const d = this.dialogueOrThrow(game, dialogueId);
-    if (d.status === "resolved") throw conflict("dialogue_closed", "the dialogue is already over");
+    if (d.status === "resolved") return this.toDialogue(game, d);
     if (d.status === "open") game.markResolving(d.id, "player");
     return this.resolveDialogue(game, d.id);
   }

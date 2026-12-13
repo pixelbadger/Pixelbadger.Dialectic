@@ -296,9 +296,11 @@ describe("dialogue lifecycle", () => {
     const closed = await turn(app, g.id, d.id, "more");
     expect(closed.status).toBe(409);
     expect(closed.body.error.code).toBe("dialogue_closed");
-    expect((await call(app, "POST", `/games/${g.id}/dialogues/${d.id}/end`)).body.error.code).toBe(
-      "dialogue_closed",
-    );
+    // /end on a resolved dialogue is idempotent: 200 with the stored resolution (same as /resolve)
+    const endAgain = await call(app, "POST", `/games/${g.id}/dialogues/${d.id}/end`);
+    expect(endAgain.status).toBe(200);
+    expect(endAgain.body).toEqual(dlg);
+    expect((await call(app, "POST", `/games/${g.id}/dialogues/${d.id}/resolve`)).body).toEqual(dlg);
     expect(
       (await call(app, "POST", `/games/${g.id}/dialogues/${d.id}/retry`)).body.error.code,
     ).toBe("nothing_to_retry");
@@ -431,6 +433,17 @@ describe("atomicity and recovery", () => {
       value: "active",
     });
     expect(db.prepare("SELECT status FROM dialogues").get()).toEqual({ status: "resolving" });
+    // the dialogue's end-of-resolution fields are untouched by the rolled-back transaction
+    expect(
+      db
+        .prepare(
+          "SELECT ended_at, resolved_game_status, resolved_outcome_objective_id FROM dialogues",
+        )
+        .get(),
+    ).toEqual({ ended_at: null, resolved_game_status: null, resolved_outcome_objective_id: null });
+    expect(db.prepare("SELECT value FROM meta WHERE key = 'outcome_objective_id'").get()).toBe(
+      undefined,
+    );
     db.close();
 
     armed = false;
@@ -533,6 +546,20 @@ describe("busy mutex", () => {
     expect(second.status).toBe(409);
     expect(second.body.error.code).toBe("busy");
     expect((await call(app, "DELETE", `/games/${g.id}`)).body.error.code).toBe("busy");
+    for (const path of [
+      `/games/${g.id}/dialogues`,
+      `/games/${g.id}/dialogues/${d.id}/retry`,
+      `/games/${g.id}/dialogues/${d.id}/end`,
+      `/games/${g.id}/dialogues/${d.id}/resolve`,
+    ]) {
+      const r = await call(
+        app,
+        "POST",
+        path,
+        path.endsWith("dialogues") ? { characterId: "guard" } : undefined,
+      );
+      expect([path, r.status, r.body.error.code]).toEqual([path, 409, "busy"]);
+    }
     expect((await call(app, "GET", `/games/${g.id}`)).status).toBe(200);
     expect((await call(app, "GET", `/games/${g.id}/dialogues/${d.id}`)).status).toBe(200);
     // other games are unaffected
@@ -570,5 +597,165 @@ describe("startup and static serving", () => {
   test("without clientDist, / is 404", async () => {
     const app = await makeApp({ clientDist: null });
     expect((await app.inject({ method: "GET", url: "/" })).statusCode).toBe(404);
+  });
+});
+
+describe("POST /end tagging failure", () => {
+  test("502 llm_error, dialogue stays resolving, resolve then succeeds", async () => {
+    const app = await makeApp();
+    const g = await newGame(app);
+    const d = (await startDialogue(app, g.id)).body as Dialogue;
+    expect((await turn(app, g.id, d.id, "hello #fail-tag")).status).toBe(200);
+    const end = await call(app, "POST", `/games/${g.id}/dialogues/${d.id}/end`);
+    expect(end.status).toBe(502);
+    expect(end.body.error.code).toBe("llm_error");
+    const cur = (await call(app, "GET", `/games/${g.id}/dialogues/${d.id}`)).body as Dialogue;
+    expect(cur.status).toBe("resolving");
+    expect(cur.endReason).toBe("player");
+    expect(cur.lastError).toBeTruthy();
+    const ok = await call(app, "POST", `/games/${g.id}/dialogues/${d.id}/resolve`);
+    expect(ok.status).toBe(200);
+    expect(ok.body.status).toBe("resolved");
+  });
+});
+
+describe("per-dialogue stored resolution (D12)", () => {
+  test("an earlier dialogue keeps reporting the game status as at its own resolution", async () => {
+    const app = await makeApp();
+    const g = await newGame(app);
+    const d1 = (await startDialogue(app, g.id)).body as Dialogue;
+    const r1 = (await turn(app, g.id, d1.id, "nothing much #end")).body as Dialogue;
+    expect(r1.resolution?.gameStatus).toBe("active");
+    const d2 = (await startDialogue(app, g.id)).body as Dialogue;
+    const r2 = (
+      await turn(
+        app,
+        g.id,
+        d2.id,
+        "#tag(asserted_true,player_is_honest) #tag(demonstrated_true,player_has_key) #end",
+      )
+    ).body as Dialogue;
+    expect(r2.resolution?.gameStatus).toBe("won");
+    expect(r2.resolution?.outcome?.objectiveId).toBe("win_door");
+    expect(((await call(app, "GET", `/games/${g.id}`)).body as GameState).status).toBe("won");
+
+    const again = (await call(app, "GET", `/games/${g.id}/dialogues/${d1.id}`)).body as Dialogue;
+    expect(again.resolution?.gameStatus).toBe("active");
+    expect(again.resolution?.outcome).toBeNull();
+    expect(again).toEqual(r1);
+    const again2 = (await call(app, "GET", `/games/${g.id}/dialogues/${d2.id}`)).body as Dialogue;
+    expect(again2.resolution?.gameStatus).toBe("won");
+    expect(again2.resolution?.outcome?.objectiveId).toBe("win_door");
+  });
+});
+
+describe("bodiless routes and body parsing (D4)", () => {
+  async function raw(
+    app: FastifyInstance,
+    method: "POST" | "DELETE",
+    url: string,
+    payload: string | undefined,
+    json: boolean,
+  ) {
+    const res = await app.inject({
+      method,
+      url: `/api${url}`,
+      headers: json ? { "content-type": "application/json" } : {},
+      ...(payload !== undefined ? { payload } : {}),
+    });
+    return { status: res.statusCode, body: res.body ? JSON.parse(res.body) : null };
+  }
+
+  for (const [label, payload, json] of [
+    ["no body, no content-type", undefined, false],
+    ["empty body with content-type json", "", true],
+    ["no body with content-type json", undefined, true],
+    ["{} with content-type json", "{}", true],
+  ] as const) {
+    test(`retry/end/resolve/DELETE accept ${label}`, async () => {
+      const app = await makeApp();
+      const g = await newGame(app);
+      const base = `/games/${g.id}/dialogues`;
+
+      // retry: nothing pending -> 409 nothing_to_retry (not 400)
+      const d = (await startDialogue(app, g.id)).body as Dialogue;
+      const retry = await raw(app, "POST", `${base}/${d.id}/retry`, payload, json);
+      expect([retry.status, retry.body.error.code]).toEqual([409, "nothing_to_retry"]);
+      // resolve while open -> 409 not_resolving
+      const res = await raw(app, "POST", `${base}/${d.id}/resolve`, payload, json);
+      expect([res.status, res.body.error.code]).toEqual([409, "not_resolving"]);
+      // end -> 200
+      const end = await raw(app, "POST", `${base}/${d.id}/end`, payload, json);
+      expect(end.status).toBe(200);
+      expect(end.body.status).toBe("resolved");
+      // resolve (idempotent) -> 200
+      expect((await raw(app, "POST", `${base}/${d.id}/resolve`, payload, json)).status).toBe(200);
+      // delete -> 204
+      expect((await raw(app, "DELETE", `/games/${g.id}`, payload, json)).status).toBe(204);
+    });
+  }
+
+  test("routes with bodies still 400 on empty or malformed JSON, in the ApiError shape", async () => {
+    const app = await makeApp();
+    const g = await newGame(app);
+    for (const [url, payload] of [
+      ["/games", ""],
+      ["/games", "{not json"],
+      ["/games", "[1,"],
+      [`/games/${g.id}/dialogues`, ""],
+      [`/games/${g.id}/dialogues`, "{"],
+    ] as const) {
+      const r = await raw(app, "POST", url, payload, true);
+      expect([url, payload, r.status, r.body.error.code]).toEqual([
+        url,
+        payload,
+        400,
+        "invalid_request",
+      ]);
+      expect(typeof r.body.error.message).toBe("string");
+    }
+    const d = (await startDialogue(app, g.id)).body as Dialogue;
+    for (const payload of ["", "{bad"]) {
+      const r = await raw(app, "POST", `/games/${g.id}/dialogues/${d.id}/turns`, payload, true);
+      expect([r.status, r.body.error.code]).toEqual([400, "invalid_request"]);
+    }
+  });
+});
+
+describe("Host header check (D16)", () => {
+  test("rejects unknown hosts with 403 on API and static routes; allows loopback names", async () => {
+    const dist = join(root, "dist");
+    mkdirSync(dist);
+    writeFileSync(join(dist, "index.html"), "<html>hi</html>");
+    const app = await makeApp({ clientDist: dist });
+    const get = (url: string, host?: string) =>
+      app.inject({ method: "GET", url, ...(host ? { headers: { host } } : {}) });
+    for (const url of ["/api/templates", "/"]) {
+      const bad = await get(url, "evil.example");
+      expect(bad.statusCode).toBe(403);
+      expect(JSON.parse(bad.body)).toEqual({
+        error: { code: "invalid_request", message: "forbidden host" },
+      });
+    }
+    for (const host of [
+      "evil.example:5174",
+      "127.0.0.1.evil.example",
+      "localhost.evil.example",
+      "10.0.0.5:5174",
+    ])
+      expect((await get("/api/templates", host)).statusCode).toBe(403);
+    for (const host of [
+      "localhost:5173",
+      "localhost",
+      "127.0.0.1:5174",
+      "127.0.0.1",
+      "[::1]:5174",
+      "[::1]",
+      "LOCALHOST:80",
+    ])
+      expect([host, (await get("/api/templates", host)).statusCode]).toEqual([host, 200]);
+    expect((await get("/", "localhost:5174")).statusCode).toBe(200);
+    // default inject host
+    expect((await app.inject({ method: "GET", url: "/api/templates" })).statusCode).toBe(200);
   });
 });
