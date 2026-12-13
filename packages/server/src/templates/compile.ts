@@ -128,6 +128,8 @@ export function compileTemplate(json: unknown): Template {
     checkProp(`factRules[${i}].set.propositionId`, r.set.propositionId);
   });
   t.objectives.forEach((o, i) => {
+    if (o.when.length === 0)
+      add(`objectives[${i}].when`, "objective must have at least one condition");
     checkConditions(`objectives[${i}].when`, o.when, true);
   });
 

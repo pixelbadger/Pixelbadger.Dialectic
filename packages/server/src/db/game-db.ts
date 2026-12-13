@@ -319,8 +319,8 @@ export class GameDb {
   }
 
   /**
-   * Persists a resolution in ONE transaction. `opts.faultInjection` runs after the first writes and
-   * before commit (test seam); if it throws, everything rolls back and the error propagates.
+   * Persists a resolution in ONE transaction. `opts.faultInjection` runs after ALL writes and
+   * immediately before commit (test seam); if it throws, everything rolls back and the error propagates.
    */
   applyResolution(
     dialogueId: number,
@@ -377,23 +377,44 @@ export class GameDb {
             score,
           );
 
-      opts?.faultInjection?.();
-
       this.setMeta("game_status", report.gameStatus);
       this.setMeta("outcome_objective_id", report.outcome?.objectiveId ?? null);
       this.run(
-        "UPDATE dialogues SET status = 'resolved', ended_at = ?, last_error = NULL WHERE id = ?",
+        "UPDATE dialogues SET status = 'resolved', ended_at = ?, last_error = NULL, resolved_game_status = ?, resolved_outcome_objective_id = ? WHERE id = ?",
         this.clock(),
+        report.gameStatus,
+        report.outcome?.objectiveId ?? null,
         dialogueId,
       );
+
+      // Test seam: must stay the last statement so a failure here proves every write rolls back.
+      opts?.faultInjection?.();
     });
   }
 
-  /** The stored resolution of a resolved dialogue, or null. gameStatus/outcome reflect the game as of now. */
+  /** The stored resolution of a resolved dialogue, or null. gameStatus/outcome are as at that dialogue's resolution. */
   getStoredResolution(dialogueId: number): ResolutionReport | null {
     const d = this.getDialogue(dialogueId);
     if (d?.status !== "resolved") return null;
-    const meta = this.getMeta();
+    const row = this.get(
+      "SELECT resolved_game_status, resolved_outcome_objective_id FROM dialogues WHERE id = ?",
+      dialogueId,
+    );
+    const status = ((row?.resolved_game_status as string | null) ?? "active") as GameStatus;
+    const objectiveId = (row?.resolved_outcome_objective_id as string | null) ?? null;
+    let outcome: Outcome | null = null;
+    if (objectiveId !== null) {
+      const o = this.get(
+        "SELECT id, outcome, description FROM objectives WHERE id = ?",
+        objectiveId,
+      );
+      if (o)
+        outcome = {
+          objectiveId: o.id as string,
+          outcome: o.outcome as "win" | "lose",
+          description: o.description as string,
+        };
+    }
     return {
       evidence: this.all(
         "SELECT * FROM evidence WHERE dialogue_id = ? ORDER BY seq",
@@ -422,8 +443,8 @@ export class GameDb {
         after: r.after === 1,
         ruleId: r.rule_id as string,
       })),
-      gameStatus: meta.gameStatus,
-      outcome: meta.outcome,
+      gameStatus: status,
+      outcome,
     };
   }
 

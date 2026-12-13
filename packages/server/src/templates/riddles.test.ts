@@ -20,6 +20,42 @@ const run = (state: EngineState, tags: EvidenceTag[]) =>
   resolve({ state, characterId: "gollum", participantIds: ["bilbo", "gollum"], tags });
 const score = (s: EngineState, p: string) => s.beliefs.gollum?.[p] ?? 0;
 
+describe("Riddles in the Dark template content (§10)", () => {
+  test("has at least 8 propositions and the required fact values", () => {
+    expect(template.propositions.length).toBeGreaterThanOrEqual(8);
+    const ids = template.propositions.map((p) => p.id);
+    for (const id of [
+      "bilbo_has_ring",
+      "gollum_has_ring",
+      "bilbo_is_armed",
+      "gollum_is_hungry",
+      "bilbo_answered_riddles",
+      "bilbo_stumped_gollum",
+      "bilbo_failed_riddle",
+      "riddle_game_was_fair",
+      "bilbo_won_riddle_game",
+      "gollum_attacks_bilbo",
+    ])
+      expect(ids).toContain(id);
+    const facts = initial().facts;
+    expect(facts.bilbo_has_ring).toBe(true);
+    expect(facts.gollum_has_ring).toBe(false);
+    expect(facts.bilbo_is_armed).toBe(true);
+    expect(facts.gollum_is_hungry).toBe(true);
+    expect(facts.bilbo_won_riddle_game).toBeUndefined();
+    expect(facts.gollum_attacks_bilbo).toBeUndefined();
+  });
+
+  test("Gollum starts certain he has his ring, and has an opening line stating both stakes", () => {
+    expect(initial().beliefs.gollum?.gollum_has_ring).toBe(100);
+    const opening = template.characters.find((c) => c.id === "gollum")?.openingLine;
+    expect(opening).toBeTruthy();
+    expect(opening).toContain("way out");
+    expect(opening).toContain("eats");
+    expect(template.characters.filter((c) => c.isPlayer).map((c) => c.id)).toEqual(["bilbo"]);
+  });
+});
+
 describe("Riddles in the Dark template (AC5)", () => {
   test("WIN: demonstrated answered + stumped", () => {
     const { state, report } = run(initial(), [

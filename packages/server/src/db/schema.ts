@@ -80,7 +80,9 @@ CREATE TABLE dialogues (
   end_reason TEXT CHECK (end_reason IN ('player', 'character', 'turn_cap')),
   started_at TEXT NOT NULL,
   ended_at TEXT,
-  last_error TEXT
+  last_error TEXT,
+  resolved_game_status TEXT,
+  resolved_outcome_objective_id TEXT
 ) STRICT;
 
 CREATE TABLE turns (
