@@ -128,6 +128,7 @@ describe("Riddles in the Dark template (AC5)", () => {
     expect(template.initialBeliefs.some((b) => b.propositionId === "bilbo_has_ring")).toBe(false);
     expect(initial().beliefs.gollum?.bilbo_has_ring).toBeUndefined();
     const gollum = template.characters.find((c) => c.id === "gollum");
+    expect(gollum?.persona.startsWith("You are")).toBe(false);
     expect(gollum?.persona.toLowerCase()).not.toContain("ring");
     expect(gollum?.openingLine?.toLowerCase()).not.toContain("ring");
   });
