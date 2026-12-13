@@ -1,96 +1,79 @@
-import type { CharacterTurnContext, TagContext } from "@dialectic/shared";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
+import { buildCharacterContext, buildTagContext } from "../context.ts";
+import { compileTemplate, templateToEngineState } from "../templates/compile.ts";
 import { ClaudeAdapter } from "./claude-adapter.ts";
 import { createLlmAdapter } from "./index.ts";
 
 // Live contract test (AC10). Spends real budget; run via `pnpm test:live`.
-const adapter = createLlmAdapter({ ...process.env, DIALECTIC_LLM: "claude" });
+// Contexts are built from the real Riddles template; the adapter uses the default models
+// (env is deliberately NOT passed through, so DIALECTIC_*_MODEL cannot override them).
+const adapter = createLlmAdapter({ DIALECTIC_LLM: "claude" });
+const DEFAULT_CHARACTER_MODEL = "claude-sonnet-5-5";
+const DEFAULT_TAGGER_MODEL = "claude-haiku-5-5";
+
+const templatePath = fileURLToPath(
+  new URL("../../../../templates/riddles-in-the-dark.json", import.meta.url),
+);
+const template = compileTemplate(JSON.parse(readFileSync(templatePath, "utf8")));
+const state = templateToEngineState(template);
+const characters = template.characters.map((c) => ({
+  id: c.id,
+  name: c.name,
+  persona: c.persona,
+  isPlayer: c.isPlayer,
+  openingLine: c.openingLine ?? null,
+}));
+const gollum = characters.find((c) => c.id === "gollum");
+
 test("adapter is a ClaudeAdapter with default models", () => {
   expect(adapter).toBeInstanceOf(ClaudeAdapter);
+  const a = adapter as ClaudeAdapter;
+  expect(a.characterModel).toBe(DEFAULT_CHARACTER_MODEL);
+  expect(a.taggerModel).toBe(DEFAULT_TAGGER_MODEL);
 });
 
-const transcript = [
-  { speakerId: "gollum", speakerName: "Gollum", text: "Ask us a riddle, precious, if you dares." },
-  {
-    speakerId: "bilbo",
-    speakerName: "Bilbo",
-    text: "Thirty white horses on a red hill. What are they?",
-  },
-  {
-    speakerId: "gollum",
-    speakerName: "Gollum",
-    text: "Teeth! Teeth, my precious! Now ask us another.",
-  },
-  { speakerId: "bilbo", speakerName: "Bilbo", text: "What have I got in my pocket?" },
-];
-
-test("live characterTurn returns a valid reply", async () => {
-  const ctx: CharacterTurnContext = {
-    character: {
-      id: "gollum",
-      name: "Gollum",
-      persona:
-        "A wretched, hissing creature living in the dark under the mountains. You call everything 'precious', speak of yourself as 'we', are hungry and cunning, and are bound by the sacred rules of the riddle game.",
-    },
-    player: { id: "bilbo", name: "Bilbo" },
-    knownFacts: [
-      { propositionId: "gollum_is_hungry", description: "Gollum is hungry", value: true },
-    ],
-    beliefs: [
-      {
-        propositionId: "gollum_has_ring",
-        description: "Gollum has his precious ring",
-        stance: "true",
-      },
-    ],
-    transcript,
-  };
+test("live characterTurn on the Riddles template returns a valid reply", async () => {
+  const opening = gollum?.openingLine ?? "Ask us a riddle, precious.";
+  const ctx = buildCharacterContext(state, characters, template.propositions, "gollum", [
+    { seq: 1, speakerId: "gollum", text: opening },
+    { seq: 2, speakerId: "bilbo", text: "What have I got in my pocket?" },
+  ]);
   const { reply, meta } = await adapter.characterTurn(ctx);
+  console.log(
+    "live turn reply:",
+    JSON.stringify(reply),
+    "cost:",
+    meta.costUsd,
+    "ms:",
+    meta.durationMs,
+  );
   expect(reply.line.length).toBeGreaterThan(0);
   expect(typeof reply.endsDialogue).toBe("boolean");
   expect(meta.ok).toBe(true);
   expect(meta.kind).toBe("turn");
+  expect(meta.model).toBe(DEFAULT_CHARACTER_MODEL);
   expect(meta.costUsd).toBeGreaterThan(0);
 });
 
-test("live tagEvidence returns tags referencing only given ids", async () => {
-  const ctx: TagContext = {
-    propositions: [
-      { id: "bilbo_answered_riddles", description: "Bilbo answered Gollum's riddles correctly" },
-      { id: "bilbo_stumped_gollum", description: "Bilbo posed a riddle Gollum could not answer" },
-      { id: "bilbo_is_armed", description: "Bilbo carries a sword" },
-    ],
-    characters: [
-      { id: "bilbo", name: "Bilbo", isPlayer: true },
-      { id: "gollum", name: "Gollum", isPlayer: false },
-    ],
-    transcript: [
-      {
-        speakerId: "gollum",
-        speakerName: "Gollum",
-        text: "What has roots as nobody sees? Answer, thief!",
-      },
-      {
-        speakerId: "bilbo",
-        speakerName: "Bilbo",
-        text: "A mountain! That is easy. Now: what have I got in my pocket?",
-      },
-      {
-        speakerId: "gollum",
-        speakerName: "Gollum",
-        text: "Not fair! Not fair, precious! We cannot guess it!",
-      },
-      { speakerId: "bilbo", speakerName: "Bilbo", text: "I have a sword, you know." },
-    ],
-  };
+test("live tagEvidence on the Riddles template returns tags with template ids only", async () => {
+  const ctx = buildTagContext(template.propositions, characters, [
+    { seq: 1, speakerId: "gollum", text: "What has roots as nobody sees? Answer, thief!" },
+    { seq: 2, speakerId: "bilbo", text: "A mountain! That is easy." },
+    { seq: 3, speakerId: "gollum", text: "Yes, yes... clever little thief. Show us, precious!" },
+    { seq: 4, speakerId: "bilbo", text: "*draws his glowing sword Sting* Here is my sword." },
+  ]);
   const { tags, meta } = await adapter.tagEvidence(ctx);
-  const props = new Set(ctx.propositions.map((p) => p.id));
-  const chars = new Set(ctx.characters.map((c) => c.id));
+  console.log("live tags:", JSON.stringify(tags), "cost:", meta.costUsd, "ms:", meta.durationMs);
+  const props = new Set(template.propositions.map((p) => p.id));
+  const chars = new Set(template.characters.map((c) => c.id));
   for (const t of tags) {
     expect(props.has(t.propositionId)).toBe(true);
     expect(chars.has(t.speakerId)).toBe(true);
   }
   expect(meta.ok).toBe(true);
   expect(meta.kind).toBe("tag");
+  expect(meta.model).toBe(DEFAULT_TAGGER_MODEL);
   expect(meta.costUsd).toBeGreaterThan(0);
 });
