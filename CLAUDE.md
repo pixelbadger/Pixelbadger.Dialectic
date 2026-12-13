@@ -17,7 +17,7 @@ Repo conventions for coding agents working on Dialectic. The user-facing descrip
 - Build: `pnpm build`. It type-checks with `tsc -b`, builds templates and builds the client.
 - Test: `pnpm test` (unit and client, no live). Run a filtered test while you work, for example `pnpm vitest run packages/server/src/engine`.
 - Lint: `pnpm lint` (Biome, check only). Format with Biome when you change code.
-- E2E: `pnpm e2e`. Needs `pnpm build` first and the Chromium at `~/.cache/ms-playwright/chromium-1228` or `PLAYWRIGHT_CHROMIUM`. `playwright.config.ts` starts its own server on `127.0.0.1:5310` with `DIALECTIC_LLM=fake` and a fresh temp data dir per run.
+- E2E: `pnpm e2e`. Needs `pnpm build` first and the Chromium at `~/.cache/ms-playwright/chromium-1228` or `PLAYWRIGHT_CHROMIUM`. `playwright.config.ts` starts its own server on `127.0.0.1:5310` with `DIALECTIC_LLM=fake` and a fresh temp data dir per run, which is removed after the run.
 - Live: `pnpm test:live` spends real Claude credit. Do not run it casually. Run it only when the task needs a real model call, and say so.
 
 ## Conventions
