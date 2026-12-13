@@ -11,6 +11,9 @@ import {
 } from "./api.ts";
 import { toUiError, type UiError } from "./errors.ts";
 
+const POLL_INTERVAL_MS = 2000;
+const POLL_MAX_MS = 100_000;
+
 interface Pending {
   characterName: string;
   text?: string;
@@ -25,6 +28,8 @@ export function GameView({ gameId }: { gameId: string }) {
   const [draft, setDraft] = useState("");
   const currentId = useRef<number | null>(null);
   const mounted = useRef(true);
+  const transcriptRef = useRef<HTMLOListElement | null>(null);
+  const [pollExpired, setPollExpired] = useState(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -53,6 +58,47 @@ export function GameView({ gameId }: { gameId: string }) {
       if (mounted.current) setLoadError(toUiError(e));
     });
   }, [refresh]);
+
+  // Reply pending on the server with no request from this page (e.g. after a reload).
+  const watched = dialogue && dialogue.status === "open" ? dialogue : null;
+  const watchedLast = watched?.turns[watched.turns.length - 1];
+  const waitingKey =
+    watched && watchedLast && watchedLast.speakerId !== watched.characterId && !watched.lastError
+      ? `${watched.id}:${watchedLast.seq}`
+      : null;
+  const polling = waitingKey !== null && pending === null && !error && !pollExpired;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: restart the poll budget per awaited turn
+  useEffect(() => {
+    setPollExpired(false);
+  }, [waitingKey]);
+
+  useEffect(() => {
+    if (!polling) return;
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (Date.now() - started >= POLL_MAX_MS) {
+        clearInterval(timer);
+        if (mounted.current) setPollExpired(true);
+        return;
+      }
+      refresh().catch(() => {});
+    }, POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [polling, refresh]);
+
+  // Keep the newest transcript item in view.
+  const turnCount = dialogue?.turns.length ?? 0;
+  const pendingText = pending?.text;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-run whenever the transcript changes
+  useEffect(() => {
+    const el = transcriptRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    const last = el.lastElementChild as HTMLElement | null;
+    if (last && typeof last.scrollIntoView === "function")
+      last.scrollIntoView({ block: "nearest" });
+  }, [dialogue?.id, turnCount, pendingText]);
 
   /** Run a mutating request, then always refetch. */
   async function mutate(
@@ -116,13 +162,15 @@ export function GameView({ gameId }: { gameId: string }) {
   const dialogueCharName = live ? nameOf(live.characterId) : "";
   const lastTurn = live?.turns[live.turns.length - 1];
   const awaitingReply = live?.status === "open" && lastTurn?.speakerId === game.player.id;
+  const resolving = live?.status === "resolving";
+  const composerLocked = busy || resolving || polling;
 
   // The alert to show: a client-side error wins, otherwise one derived from server state.
   let alert: UiError | null = error;
   if (!alert && !busy && live) {
     if (live.status === "resolving") {
       alert = { code: "llm_error", message: "Dialogue resolution did not finish." };
-    } else if (awaitingReply) {
+    } else if (awaitingReply && !polling && (live.lastError !== null || pollExpired)) {
       alert = { code: "llm_error", message: live.lastError ?? "The reply is still pending." };
     }
   }
@@ -130,9 +178,9 @@ export function GameView({ gameId }: { gameId: string }) {
   function retry() {
     if (!live) return;
     const id = live.id;
-    const resolving = live.status === "resolving";
+    const isResolving = live.status === "resolving";
     void mutate({ characterName: dialogueCharName }, () =>
-      resolving ? resolveDialogue(gameId, id) : retryTurn(gameId, id),
+      isResolving ? resolveDialogue(gameId, id) : retryTurn(gameId, id),
     );
   }
 
@@ -146,7 +194,7 @@ export function GameView({ gameId }: { gameId: string }) {
   }
 
   function onEnd() {
-    if (!live || busy) return;
+    if (!live || busy || resolving) return;
     const id = live.id;
     void mutate({ characterName: dialogueCharName }, () => endDialogue(gameId, id));
   }
@@ -188,7 +236,7 @@ export function GameView({ gameId }: { gameId: string }) {
       {live && (
         <section aria-labelledby="dialogue-heading" className="dialogue">
           <h2 id="dialogue-heading">Dialogue with {dialogueCharName}</h2>
-          <ol aria-label="Transcript" className="transcript">
+          <ol aria-label="Transcript" className="transcript" ref={transcriptRef}>
             {live.turns.map((t) => (
               <li
                 key={t.seq}
@@ -207,15 +255,15 @@ export function GameView({ gameId }: { gameId: string }) {
               </li>
             )}
           </ol>
-          {pending && (
+          {(pending || polling) && (
             <p role="status" className="thinking">
-              {pending.characterName} is thinking…
+              {pending?.characterName ?? dialogueCharName} is thinking…
             </p>
           )}
           {alert && (
             <div role="alert" className="alert">
               <span>{alert.message}</span>
-              {alert.code === "llm_error" ? (
+              {alert.code === "llm_error" || resolving ? (
                 <button type="button" disabled={busy} onClick={retry}>
                   Retry
                 </button>
@@ -233,14 +281,14 @@ export function GameView({ gameId }: { gameId: string }) {
               type="text"
               value={draft}
               maxLength={PLAYER_TEXT_MAX}
-              disabled={busy}
+              disabled={composerLocked}
               autoComplete="off"
               onChange={(e) => setDraft(e.target.value)}
             />
-            <button type="submit" disabled={busy}>
+            <button type="submit" disabled={composerLocked}>
               Send
             </button>
-            <button type="button" disabled={busy} onClick={onEnd}>
+            <button type="button" disabled={composerLocked} onClick={onEnd}>
               End dialogue
             </button>
           </form>

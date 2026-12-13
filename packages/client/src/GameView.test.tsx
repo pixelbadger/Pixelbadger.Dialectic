@@ -372,3 +372,133 @@ test("the 'All games' link goes home", async () => {
   const link = await screen.findByRole("link", { name: "All games" });
   expect(link.getAttribute("href")).toBe("#/");
 });
+
+const pendingTurns = [
+  { seq: 1, speakerId: "gollum", text: "Riddle me, precious." },
+  { seq: 2, speakerId: "bilbo", text: "Easy." },
+];
+
+test("D13: a 500 from /end on a resolving dialogue still offers Retry, which resolves", async () => {
+  const user = userEvent.setup();
+  const { s, calls } = server({ dialogue: makeDialogue() }, (c) => {
+    if (c.path.endsWith("/end")) {
+      s.dialogue = makeDialogue({ status: "resolving", endReason: "player" });
+      return apiError(500, "invalid_request", "boom");
+    }
+    if (c.path.endsWith("/resolve")) {
+      s.dialogue = makeDialogue({
+        status: "resolved",
+        endReason: "player",
+        resolution: resolutionFixture,
+      });
+      return { status: 200, json: s.dialogue };
+    }
+    return undefined as unknown as Reply;
+  });
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "End dialogue" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("boom");
+  expect(within(alert).queryByRole("button", { name: "Dismiss" })).toBeNull();
+  await user.click(within(alert).getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("region", { name: "What changed" })).toBeTruthy();
+  expect(calls.some((c) => c.path.endsWith("/resolve"))).toBe(true);
+});
+
+test("D14: composer and End dialogue are disabled while the dialogue is resolving", async () => {
+  server({ dialogue: makeDialogue({ status: "resolving", endReason: "player" }) });
+  render(<App />);
+  await screen.findByRole("alert");
+  expect((screen.getByRole("textbox", { name: "Your line" }) as HTMLInputElement).disabled).toBe(
+    true,
+  );
+  expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "End dialogue" }) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+});
+
+test("D17: reload mid-reply shows thinking (no Retry) and polls until the reply appears", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const { s, calls } = server({ dialogue: makeDialogue({ turns: pendingTurns }) });
+    render(<App />);
+    expect(await screen.findByText("Gollum is thinking…")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    const dialogueGets = () => calls.filter((c) => c.path === "/api/games/g1/dialogues/1").length;
+    const before = dialogueGets();
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(dialogueGets()).toBeGreaterThan(before);
+
+    s.dialogue = makeDialogue({
+      turns: [...pendingTurns, { seq: 3, speakerId: "gollum", text: "Hmm." }],
+    });
+    await vi.advanceTimersByTimeAsync(2100);
+    await waitFor(() => expect(turnsOf()).toHaveLength(3));
+    expect(screen.queryByRole("status")).toBeNull();
+    const settled = dialogueGets();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(dialogueGets()).toBe(settled);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("D17: lastError appearing while polling swaps thinking for the Retry alert", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const { s } = server({ dialogue: makeDialogue({ turns: pendingTurns }) });
+    render(<App />);
+    await screen.findByText("Gollum is thinking…");
+    s.dialogue = makeDialogue({ turns: pendingTurns, lastError: "model timed out" });
+    await vi.advanceTimersByTimeAsync(2100);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("model timed out");
+    expect(within(alert).getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.queryByText("Gollum is thinking…")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("D17: polling stops after 100 s and Retry is offered", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const { calls } = server({ dialogue: makeDialogue({ turns: pendingTurns }) });
+    render(<App />);
+    await screen.findByText("Gollum is thinking…");
+    await vi.advanceTimersByTimeAsync(102_000);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByRole("button", { name: "Retry" })).toBeTruthy();
+    const n = calls.length;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls.length).toBe(n);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("D5: the transcript scrolls to the newest turn after a reply", async () => {
+  const user = userEvent.setup();
+  const heightSpy = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(777);
+  try {
+    const { s } = server({ dialogue: makeDialogue() }, (c) => {
+      if (c.path.endsWith("/turns")) {
+        s.dialogue = makeDialogue({
+          turns: [...pendingTurns, { seq: 3, speakerId: "gollum", text: "Hmm." }],
+        });
+        return { status: 200, json: s.dialogue };
+      }
+      return undefined as unknown as Reply;
+    });
+    render(<App />);
+    const list = await screen.findByRole("list", { name: "Transcript" });
+    list.scrollTop = 0;
+    await user.type(screen.getByRole("textbox", { name: "Your line" }), "Easy.{Enter}");
+    await waitFor(() => expect(turnsOf()).toHaveLength(3));
+    expect(list.scrollTop).toBe(777);
+  } finally {
+    heightSpy.mockRestore();
+  }
+});
