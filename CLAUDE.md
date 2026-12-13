@@ -8,7 +8,7 @@ Repo conventions for coding agents working on Dialectic. The user-facing descrip
 - `packages/server`: Fastify app (`app.ts`), `service.ts` (orchestration, per-game mutex), `db/` (`node:sqlite`, one file per game), `engine/` (pure resolution), `templates/` (compiler and builder), `llm/` (prompts, `ClaudeAdapter`, `FakeAdapter`), `main.ts` (entry point).
 - `packages/client`: Vite + React 19 SPA with hash routing.
 - `templates/`: template JSON. `templates/build/` is generated and gitignored.
-- `e2e/`: Playwright specs. None exist in this candidate.
+- `e2e/`: Playwright specs: `win.spec.ts`, `lose-and-errors.spec.ts` and `end-dialogue.spec.ts`. They run against the fake LLM only.
 - `scripts/dev.ts`: the `pnpm dev` runner.
 
 ## Commands
@@ -17,7 +17,7 @@ Repo conventions for coding agents working on Dialectic. The user-facing descrip
 - Build: `pnpm build`. It type-checks with `tsc -b`, builds templates and builds the client.
 - Test: `pnpm test` (unit and client, no live). Run a filtered test while you work, for example `pnpm vitest run packages/server/src/engine`.
 - Lint: `pnpm lint` (Biome, check only). Format with Biome when you change code.
-- E2E: `pnpm e2e`. Needs `pnpm build` first and the Chromium at `~/.cache/ms-playwright/chromium-1228` or `PLAYWRIGHT_CHROMIUM`.
+- E2E: `pnpm e2e`. Needs `pnpm build` first and the Chromium at `~/.cache/ms-playwright/chromium-1228` or `PLAYWRIGHT_CHROMIUM`. `playwright.config.ts` starts its own server on `127.0.0.1:5310` with `DIALECTIC_LLM=fake` and a fresh temp data dir per run.
 - Live: `pnpm test:live` spends real Claude credit. Do not run it casually. Run it only when the task needs a real model call, and say so.
 
 ## Conventions
@@ -37,11 +37,11 @@ Repo conventions for coding agents working on Dialectic. The user-facing descrip
 
 1. Add `templates/<id>.json` with a snake_case `id`. The file must satisfy `TemplateSchema` in `packages/shared/src/template.ts`.
 2. Give every proposition, character and rule an id that is snake_case and unique.
-3. Make the objectives reference facts only. Beliefs are not allowed in objectives.
+3. Make the objectives reference facts only. Beliefs are not allowed in objectives. Each objective needs at least one condition.
 4. Run `pnpm templates:build`. Fix any path-specific compiler error it prints. `compileTemplate` in `packages/server/src/templates/compile.ts` is the authority.
 5. Add engine tests for each deterministic path the template relies on. Riddles in the Dark has win, lose, deterrence and assertion-insufficient tests in `packages/server/src/templates/riddles.test.ts` and `engine/engine.test.ts`.
 
-The server rebuilds stale builds at startup. The build file is the template's `id`, not the JSON file name.
+The server rebuilds a build at startup when the template JSON or the database schema changes. The build key is the SHA-256 of the template bytes, the game schema DDL and `SCHEMA_VERSION` (see README section 9). The build file is the template's `id`, not the JSON file name.
 
 ## Commits
 
