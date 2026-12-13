@@ -71,6 +71,35 @@ describe("Riddles in the Dark template (AC5)", () => {
     expect(score(state, "bilbo_won_riddle_game")).toBe(100); // visible-fact clamp
   });
 
+  test("WIN with Gollum's own tags (live regression): self tags are not applied", () => {
+    const t = (
+      speakerId: string,
+      kind: EvidenceTag["kind"],
+      propositionId: string,
+    ): EvidenceTag => ({
+      propositionId,
+      kind,
+      speakerId,
+    });
+    const { state, report } = run(initial(), [
+      t("gollum", "asserted_true", "bilbo_has_ring"),
+      t("gollum", "demonstrated_false", "gollum_has_ring"),
+      t("bilbo", "demonstrated_true", "bilbo_answered_riddles"),
+      t("bilbo", "demonstrated_true", "bilbo_stumped_gollum"),
+    ]);
+    expect(report.evidence.map((e) => e.disposition)).toEqual([
+      "self",
+      "self",
+      "applied",
+      "applied",
+    ]);
+    expect(report.gameStatus).toBe("won");
+    expect(report.outcome?.outcome).toBe("win");
+    expect(score(state, "gollum_has_ring")).toBe(100);
+    expect(score(state, "bilbo_has_ring")).toBe(0);
+    expect(report.beliefChanges.some((c) => c.propositionId === "bilbo_has_ring")).toBe(false);
+  });
+
   test("LOSE: demonstrated failed riddle, Gollum unsure Bilbo is armed", () => {
     const { state, report } = run(initial(), [tag("demonstrated_true", "bilbo_failed_riddle")]);
     expect(state.facts.gollum_attacks_bilbo).toBe(true);

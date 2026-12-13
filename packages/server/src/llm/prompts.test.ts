@@ -49,7 +49,13 @@ test("character system prompt has persona, facts, beliefs and rules", () => {
   expect(p).toContain("You are unsure whether: Bilbo answered the riddles; Bilbo is lost.");
   expect(p).toContain("RULES OF PLAY:");
   expect(p).toContain("Stay in character as Gollum at all times");
-  expect(p).toContain("ends_dialogue");
+  expect(p).toContain(
+    "- Everything happens here, in this conversation: you cannot leave, fetch, discover or learn anything not said or shown in it, and you do not know how any story continues.",
+  );
+  expect(p).toContain(
+    "- Set ends_dialogue true as soon as the outcome is decided and you have responded to it.",
+  );
+  expect(p).not.toContain("only when the conversation reaches a natural end");
 });
 
 test("sections are omitted when empty", () => {

@@ -139,6 +139,51 @@ describe("tag validation (step 1)", () => {
     expect(score(r, "guard", "player_has_key")).toBe(20); // +20 +20 -20
   });
 
+  test("self: the NPC's own tags are reported but not applied", () => {
+    const r = run([
+      tag("player_has_key", "asserted_true", "guard"),
+      tag("player_has_key", "demonstrated_true", "guard"),
+      tag("player_has_key", "asserted_true", "guard"),
+      tag("player_has_key", "asserted_true"),
+    ]);
+    expect(r.report.evidence.map((e) => e.disposition)).toEqual([
+      "self",
+      "self",
+      "self",
+      "applied",
+    ]);
+    expect(score(r, "guard", "player_has_key")).toBe(20); // only the hero's tag
+    expect(r.report.beliefChanges.filter((c) => c.propositionId === "player_has_key")).toHaveLength(
+      1,
+    );
+    const only = run([tag("player_has_key", "demonstrated_true", "guard")]);
+    expect(only.report.evidence[0]?.disposition).toBe("self");
+    expect(only.report.beliefChanges.some((c) => c.propositionId === "player_has_key")).toBe(false);
+    expect(score(only, "guard", "player_has_key")).toBe(base().beliefs.guard?.player_has_key);
+  });
+
+  test("self precedence: invalid > self > duplicate > rejected_by_fact", () => {
+    const r = run([
+      tag("nope", "asserted_true", "guard"), // unknown proposition beats self
+      tag("door_is_open", "demonstrated_true", "guard"), // self beats rejected_by_fact
+      tag("door_is_open", "demonstrated_true", "guard"), // repeat of a self tag is self, not duplicate
+      tag("door_is_open", "demonstrated_true"), // different speaker: rejected_by_fact
+    ]);
+    expect(r.report.evidence.map((e) => e.disposition)).toEqual([
+      "invalid",
+      "self",
+      "self",
+      "rejected_by_fact",
+    ]);
+    const notParticipant = resolve({
+      state: base(),
+      characterId: "guard",
+      participantIds: ["hero"],
+      tags: [tag("player_has_key", "asserted_true", "guard")],
+    });
+    expect(notParticipant.report.evidence[0]?.disposition).toBe("invalid");
+  });
+
   test("evidence report preserves tag order and content", () => {
     const tags = [tag("player_has_key", "asserted_true"), tag("nope", "asserted_false", "cook")];
     expect(run(tags).report.evidence.map(({ disposition: _d, ...t }) => t)).toEqual(tags);

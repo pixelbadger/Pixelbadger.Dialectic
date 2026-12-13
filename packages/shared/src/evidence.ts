@@ -18,6 +18,12 @@ export const EvidenceTagSchema = z.object({
 });
 export type EvidenceTag = z.infer<typeof EvidenceTagSchema>;
 
-/** What resolution did with a tag. */
-export const DispositionSchema = z.enum(["applied", "rejected_by_fact", "invalid", "duplicate"]);
+/** What resolution did with a tag. `self`: the speaker is the dialogue's own NPC, so the tag is reported but not applied. */
+export const DispositionSchema = z.enum([
+  "applied",
+  "rejected_by_fact",
+  "invalid",
+  "duplicate",
+  "self",
+]);
 export type Disposition = z.infer<typeof DispositionSchema>;

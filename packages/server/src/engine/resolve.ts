@@ -45,7 +45,9 @@ function deltaFor(state: EngineState, characterId: string, tag: EvidenceTag): nu
 
 /**
  * Pure, deterministic resolution (spec section 5). Never mutates its input.
- * Tag validation order: invalid, then duplicate, then rejected_by_fact.
+ * Tag validation precedence: invalid, then self (the speaker is the dialogue's own
+ * character, whose words are not evidence to itself; reported but not applied, and a repeat is
+ * still `self`), then duplicate, then rejected_by_fact.
  */
 export function resolve(input: ResolutionInput): ResolutionResult {
   const state: EngineState = structuredClone(input.state);
@@ -70,6 +72,8 @@ export function resolve(input: ResolutionInput): ResolutionResult {
       !participants.has(tag.speakerId)
     ) {
       disposition = "invalid";
+    } else if (tag.speakerId === characterId) {
+      disposition = "self";
     } else if (seen.has(key)) {
       disposition = "duplicate";
     } else {
