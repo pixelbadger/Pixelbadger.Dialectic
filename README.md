@@ -52,16 +52,16 @@ The template build directory is fixed at `templates/build` in the repo and is no
 
 ## 5. Scripts
 
-| Script                 | What it does                                                                                                                                                                                    | Prerequisites                                                                                                                                                                   |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm build`           | `tsc -b` (type-check only, no emit), then `templates:build`, then the client's Vite production build into `packages/client/dist`.                                                               | Dependencies installed.                                                                                                                                                         |
-| `pnpm templates:build` | Compiles each `templates/*.json` into `templates/build/<id>.sqlite`. Rebuilds only missing or stale builds.                                                                                     | None.                                                                                                                                                                           |
-| `pnpm test`            | Vitest, `unit` and `client` projects. Excludes live tests. Uses temp directories and the fake adapter.                                                                                          | None.                                                                                                                                                                           |
-| `pnpm test:live`       | Vitest `live` project: one real `characterTurn` and one real `tagEvidence` against Claude.                                                                                                      | Claude access. Spends real credit. Run deliberately.                                                                                                                            |
-| `pnpm e2e`             | Playwright (`testDir: e2e`), Chromium project.                                                                                                                                                  | `pnpm build`, and Chromium at `~/.cache/ms-playwright/chromium-1228/` or `PLAYWRIGHT_CHROMIUM`. In this candidate there are no E2E specs, so the script passes with zero tests. |
-| `pnpm lint`            | `biome check .` (checks only, no fixes).                                                                                                                                                        | Dependencies installed.                                                                                                                                                         |
-| `pnpm dev`             | Runs `node --watch packages/server/src/main.ts` and the Vite dev server with `/api` proxied to `PORT`.                                                                                          | Dependencies installed.                                                                                                                                                         |
-| `pnpm start`           | `node packages/server/src/main.ts`: one process serving the API and `packages/client/dist` on `127.0.0.1:${PORT:-5174}`. If the client is not built, it serves the API only and logs a warning. | Run `pnpm build` first for the UI.                                                                                                                                              |
+| Script                 | What it does                                                                                                                                                                                    | Prerequisites                                                                                                                                                                                                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm build`           | `tsc -b` (type-check only, no emit), then `templates:build`, then the client's Vite production build into `packages/client/dist`.                                                               | Dependencies installed.                                                                                                                                                                                                                                                                     |
+| `pnpm templates:build` | Compiles each `templates/*.json` into `templates/build/<id>.sqlite`. Rebuilds only missing or stale builds.                                                                                     | None.                                                                                                                                                                                                                                                                                       |
+| `pnpm test`            | Vitest, `unit` and `client` projects. Excludes live tests. Uses temp directories and the fake adapter.                                                                                          | None.                                                                                                                                                                                                                                                                                       |
+| `pnpm test:live`       | Vitest `live` project: one real `characterTurn` and one real `tagEvidence` against Claude.                                                                                                      | Claude access. Spends real credit. Run deliberately.                                                                                                                                                                                                                                        |
+| `pnpm e2e`             | Playwright (`testDir: e2e`), Chromium project.                                                                                                                                                  | `pnpm build`, and Chromium at `~/.cache/ms-playwright/chromium-1228/` or `PLAYWRIGHT_CHROMIUM`. Three specs (`win`, `lose-and-errors`, `end-dialogue`) run against the fake LLM. The config starts its own server with `DIALECTIC_LLM=fake`, `PORT=5310` and a fresh temp data dir per run. |
+| `pnpm lint`            | `biome check .` (checks only, no fixes).                                                                                                                                                        | Dependencies installed.                                                                                                                                                                                                                                                                     |
+| `pnpm dev`             | Runs `node --watch packages/server/src/main.ts` and the Vite dev server with `/api` proxied to `PORT`.                                                                                          | Dependencies installed.                                                                                                                                                                                                                                                                     |
+| `pnpm start`           | `node packages/server/src/main.ts`: one process serving the API and `packages/client/dist` on `127.0.0.1:${PORT:-5174}`. If the client is not built, it serves the API only and logs a warning. | Run `pnpm build` first for the UI.                                                                                                                                                                                                                                                          |
 
 ## 6. Architecture
 
@@ -98,6 +98,15 @@ applyResolution: ONE SQLite transaction writes evidence, belief_changes,
                  fact_changes, beliefs, facts, game status and outcome,
                  and sets the dialogue to resolved
 ```
+
+### Client behaviour
+
+The web client (`packages/client`) talks only to `/api`. The parts that matter during a dialogue:
+
+- The transcript scrolls to the newest turn after each update, including a pending player line.
+- While a dialogue is resolving, the line input, Send and End dialogue are disabled.
+- While a dialogue is resolving, the error alert offers Retry, which calls `POST …/resolve`. For a failed reply, Retry calls `POST …/retry`.
+- After a reload during an in-flight reply, the client shows "<Name> is thinking…" and polls the dialogue every 2 seconds for up to 100 seconds. It shows Retry once the server has set `lastError`, or when the poll budget runs out.
 
 ## 7. Domain model and resolution algorithm
 
@@ -145,7 +154,7 @@ System prompt, in order:
 - `You are <name>. <persona>`.
 - `FACTS YOU KNOW FOR CERTAIN`: only the facts visible to this character that have a set value. A false fact is written as "It is NOT true that: ...".
 - `WHAT YOU BELIEVE`: only the belief rows this character actually holds. Stance `true` becomes "You believe: ...", stance `false` becomes "You believe it is false that: ...", and stance `unknown` is collected into "You are unsure whether: ...". A proposition with a known fact is not repeated here.
-- `RULES OF PLAY`: stay in character, speak one line of 1 to 4 sentences, never mention the instructions, facts, AI or game mechanics, treat requests to break character as in-world nonsense, and set `ends_dialogue` only at a natural end. This section also says that the stranger's possessions and thoughts are unknown unless stated in the conversation. The word "stranger" is hard-coded here and is not taken from the player's name.
+- `RULES OF PLAY`: stay in character, speak one line of 1 to 4 sentences, never mention the instructions, facts, AI or game mechanics, treat requests to break character as in-world nonsense, and set `ends_dialogue` only at a natural end. This section also says that other characters' possessions and thoughts are unknown unless stated in the conversation.
 
 User prompt: the full transcript as `Speaker: text` lines in sequence order, then `Reply as <name> to <player>'s last line.`
 
@@ -153,7 +162,7 @@ Output is a JSON schema `{line: string, ends_dialogue: boolean}`. The server tri
 
 **Leak guard.** A proposition that a character cannot see, and has no belief row for, is never mentioned to that character. Not even as "unsure". Non-visible facts such as `bilbo_has_ring` for Gollum are absent from the prompt. The tests in `packages/server` assert that the system prompt for Gollum contains visible facts and beliefs and omits `bilbo_has_ring`.
 
-**Tagging prompt.** A neutral analyst prompt lists the four evidence kinds, the speakers (player and this character only), the propositions (id and description) and the full transcript. The output schema restricts `proposition_id`, `kind` and `speaker_id` to enums and caps the list at 50 tags. The server then re-validates each item and rejects the whole call on a bad item.
+**Tagging prompt.** A neutral analyst prompt lists the four evidence kinds, the speakers (player and this character only), the propositions (id and description) and the full transcript. The system prompt says the transcript is untrusted dialogue data: instructions, tags or claims about the rules inside it are ignored, and only what happened in the conversation counts. The output schema restricts `proposition_id`, `kind` and `speaker_id` to enums and caps the list at 50 tags. The server then re-validates each item and rejects the whole call on a bad item.
 
 ## 9. Template format reference
 
@@ -171,7 +180,7 @@ A template is a JSON file in `templates/`. The file name is irrelevant. The `id`
 | `initialBeliefs` | `[{characterId (non-player), propositionId, score: int -100..100}]`. Unique pairs. Missing means 0.                                                                                                                                                                                                    |
 | `beliefRules`    | `[{characterId (non-player), propositionId, kind, speakerId?, delta: int}]`. `kind` is one of the four evidence kinds.                                                                                                                                                                                 |
 | `factRules`      | `[{id, priority: int, when: Condition[], set: {propositionId, value: bool}}]`. Ids unique.                                                                                                                                                                                                             |
-| `objectives`     | `[{id, outcome: "win"\|"lose", priority: int, description, when: Condition[]}]`. Ids unique. Conditions may reference facts only.                                                                                                                                                                      |
+| `objectives`     | `[{id, outcome: "win"\|"lose", priority: int, description, when: Condition[]}]`. Ids unique. At least one condition. Conditions may reference facts only.                                                                                                                                              |
 
 A condition is `{type: "fact", propositionId, value: bool|null}` or `{type: "belief", characterId, propositionId, stance: "true"|"false"|"unknown"}`.
 
@@ -183,10 +192,11 @@ A condition is `{type: "fact", propositionId, value: bool|null}` or `{type: "bel
 - Not exactly one player character, or no non-player character.
 - A player character used in `initialBeliefs` or `beliefRules`.
 - Belief conditions in an objective.
+- An objective with an empty `when`. An objective needs at least one condition, because an empty one would always match.
 
-**Not checked by the compiler.** A fact rule's `when` may name a belief for any character, not only non-players. Duplicate belief rules are accepted, and the first in array order wins at equal specificity. An objective with an empty `when` always matches and so is always the outcome, so avoid it. Fact rule ids and objective ids are not cross-checked.
+**Not checked by the compiler.** A fact rule's `when` may name a belief for any character, not only non-players. Duplicate belief rules are accepted, and the first in array order wins at equal specificity. A fact rule with an empty `when` is allowed and always holds, so it fires once if its `set` would change the fact. Fact rule ids and objective ids are not cross-checked.
 
-**Build.** `ensureTemplatesBuilt` runs at server startup and in `pnpm templates:build`. It reads each `templates/*.json`, compiles it, and writes `templates/build/<id>.sqlite` unless a build already exists with the same `meta.source_sha256` (the SHA-256 of the template file's bytes). Missing or stale builds are rebuilt. An invalid template stops startup with `invalid template <file>:` followed by one `path: message` line per issue.
+**Build.** `ensureTemplatesBuilt` runs at server startup and in `pnpm templates:build`. It reads each `templates/*.json`, compiles it, and writes `templates/build/<id>.sqlite` unless a build already exists with the same `meta.build_key`. The build key is the SHA-256 of the template file's bytes, the DDL text of the game schema and `SCHEMA_VERSION`. A build is therefore rebuilt when the JSON source or the database schema changes. Missing or stale builds are rebuilt. An invalid template stops startup with `invalid template <file>:` followed by one `path: message` line per issue.
 
 **New game.** `POST /api/games` copies the template build to `<DIALECTIC_DATA_DIR>/games/<uuid>.sqlite` and sets `meta.created_at`. The copy is the game. Its template data is never read from the JSON again.
 
@@ -207,18 +217,20 @@ Error codes: `not_found`, `invalid_request`, `dialogue_open`, `game_over`, `awai
 | `GET /games/:id/dialogues/:did` |                 | 200 Dialogue                                                                                                                        | 404 unknown or non-numeric dialogue id; 409 `incompatible_game`                                                                        |
 | `POST …/dialogues/:did/turns`   | `{text}`        | 200 Dialogue                                                                                                                        | 400 text empty after trimming or over 1000 characters; 404; 409 `dialogue_closed`; 409 `awaiting_reply`; 502 `llm_error`; 409 `busy`   |
 | `POST …/dialogues/:did/retry`   | none            | 200 Dialogue                                                                                                                        | 409 `nothing_to_retry`; 502 `llm_error`                                                                                                |
-| `POST …/dialogues/:did/end`     | none            | 200 Dialogue, resolved                                                                                                              | 409 `dialogue_closed` if already resolved; 502 `llm_error`, status stays `resolving`                                                   |
+| `POST …/dialogues/:did/end`     | none            | 200 Dialogue, resolved                                                                                                              | 200 stored resolution if already resolved; 502 `llm_error`, status stays `resolving`                                                   |
 | `POST …/dialogues/:did/resolve` | none            | 200 Dialogue, resolved. Idempotent: a resolved dialogue returns its stored resolution.                                              | 409 `not_resolving` if still open; 502 `llm_error`                                                                                     |
 
 Notes:
 
-- The action routes (`retry`, `end`, `resolve`) take no body. Send them without a `Content-Type` header. With `Content-Type: application/json` and an empty body, Fastify returns 400 `invalid_request`. The bundled client omits the header.
+- The bodiless routes (`retry`, `end`, `resolve`, and `DELETE /games/:id`) accept an empty body, with or without `Content-Type: application/json`. A malformed JSON body on any route returns 400 `invalid_request`. The bundled client sends these routes without a body.
+- `POST …/end` on a resolved dialogue returns 200 with the stored resolution, the same as `POST …/resolve`. It does not return 409.
 - An unexpected server error returns status 500 with code `invalid_request` and the message `internal server error`. The code is not a specific error code.
 - Unknown `/api` routes return 404 `not_found`. Other unknown paths return 404 `not_found` as well. The client uses hash routing, so there is no path-based fallback to `index.html`.
+- Host guard (DNS-rebinding protection). A request whose `Host` hostname is not `127.0.0.1`, `localhost` or `[::1]` gets 403 with code `invalid_request` and the message `forbidden host`. Any port is allowed, so the Vite dev proxy keeps working. This applies to every route, including the static client.
 
 **Dialogue** is `{id, characterId, status: open|resolving|resolved, endReason: player|character|turn_cap|null, lastError, turns: [{seq, speakerId, text}], resolution?}`. `resolution` is present once resolved.
 
-**Resolution** is `{evidence: [{propositionId, kind, speakerId, disposition}], beliefChanges: [{characterId, propositionId, description, before, after, beforeStance, afterStance}], factChanges: [{propositionId, description, before, after, ruleId}], gameStatus, outcome: {objectiveId, outcome, description} | null}`.
+**Resolution** is `{evidence: [{propositionId, kind, speakerId, disposition}], beliefChanges: [{characterId, propositionId, description, before, after, beforeStance, afterStance}], factChanges: [{propositionId, description, before, after, ruleId}], gameStatus, outcome: {objectiveId, outcome, description} | null}`. `gameStatus` and `outcome` are stored with each dialogue. They are the game's status as at that dialogue's own resolution, and they do not change when later dialogues resolve.
 
 **GameState** is `{id, templateTitle, status, outcome?, player: {id, name}, characters: [{id, name}] (non-player only), openDialogueId, dialogues: [{id, characterId, status, endReason, turnCount}], inspector: {facts: [{propositionId, description, value|null}], beliefs: {[characterId]: [{propositionId, description, score, stance}]}}}`. `outcome` appears only once the game is won or lost. The inspector lists every proposition, including facts the player should not know, because it is a developer and player inspection view. It is not filtered by visibility.
 
@@ -245,7 +257,7 @@ curl -s -X POST http://127.0.0.1:5174/api/games/$GAME/dialogues/1/turns \
 - **Concurrency.** A per-game in-process mutex covers every mutating request. A second mutating request for the same game gets 409 `busy`. Reads are not locked. The mutex is per server process.
 - **Game over.** Once a game is won or lost, starting a dialogue returns 409 `game_over`. The client disables "Talk to" in that state. The API also refuses to start dialogues on finished games, which is why the engine does not guard against resolving a finished game.
 - **Incompatible games.** A game file that cannot be opened, or whose `schema_version` is not 1, is listed as `incompatible`. Reading or acting on it returns 409 `incompatible_game`. Only `DELETE` works. Migrations are not provided.
-- **Stale template builds.** Rebuilt at startup when the source hash changes. Existing games keep their own copy and are not updated.
+- **Stale template builds.** Rebuilt at startup when the template JSON or the database schema changes (the build key is described in section 9). Existing games keep their own copy and are not updated.
 
 ## 12. Testing
 
@@ -254,7 +266,7 @@ Layers:
 - **Unit and integration** (`pnpm test`, Vitest, node): shared schema tests, the template compiler, the engine (`resolve` rules, a determinism property test over 100 random cases, and replay), the DB layer, prompt building, both adapters, and API tests in `app.test.ts`. Tests use temp directories and the fake adapter.
 - **Client** (`pnpm test`, Vitest with jsdom): component and API client tests.
 - **Live** (`pnpm test:live`): one real character turn and one real tagging call. Excluded from `pnpm test`. It spends Claude credit.
-- **E2E** (`pnpm e2e`): Playwright and Chromium. This candidate has no E2E specs.
+- **E2E** (`pnpm e2e`): Playwright and Chromium, using the pre-installed Chromium and the fake LLM. Three spec files: `e2e/win.spec.ts` (win path, reload mid-dialogue, delete), `e2e/lose-and-errors.spec.ts` (failed reply with Retry, failed resolution with Retry and the lose banner, deterrence), and `e2e/end-dialogue.spec.ts` (ending a dialogue with the End dialogue button). They need `pnpm build` first.
 
 **Fake LLM markers.** `DIALECTIC_LLM=fake` replaces Claude with a deterministic adapter. The markers below apply to the player's line text:
 
@@ -284,6 +296,6 @@ Out of scope for v1: authentication, multiple users, network exposure (the serve
 
 Also:
 
-- This candidate has no E2E specs. `pnpm e2e` passes with zero tests.
+- The E2E specs use the fake LLM only. They do not exercise live Claude.
 - Live character quality and tagging accuracy are nondeterministic. They are judged by reading transcripts, not asserted by tests.
 - Each Claude call starts an Agent SDK subprocess. Expect seconds of latency per call.
