@@ -67,9 +67,9 @@ function tagSchema(ctx: TagContext) {
 
 /** Claude Agent SDK adapter: one stateless query() per call. */
 export class ClaudeAdapter implements LlmAdapter {
-  private characterModel: string;
-  private taggerModel: string;
-  private timeoutMs: number;
+  readonly characterModel: string;
+  readonly taggerModel: string;
+  readonly timeoutMs: number;
   private queryFn: typeof query;
 
   constructor(opts: ClaudeAdapterOptions) {
