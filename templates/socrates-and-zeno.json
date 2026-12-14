@@ -1,0 +1,130 @@
+{
+  "id": "socrates_and_zeno",
+  "title": "Zeno in Athens",
+  "description": "Athens, the Great Panathenaea, the house of Pythodorus outside the walls. Zeno of Elea has come with his master Parmenides and read aloud from his book of arguments. Now the young Socrates wants to question him. Set out your paradox and make it survive Socratic questioning.",
+  "propositions": [
+    {
+      "id": "zeno_stated_paradox",
+      "description": "Zeno has clearly set out his paradox, premise by premise (for example Achilles and the tortoise, the dichotomy, the arrow, or the argument that if things are many they must be both like and unlike)"
+    },
+    {
+      "id": "objection_answered",
+      "description": "Zeno has met Socrates' strongest objection to the argument with a reply that keeps the argument standing"
+    },
+    {
+      "id": "conclusion_compelled",
+      "description": "If one grants the premises, the paradox's conclusion follows: motion, or plurality, leads to absurdity"
+    },
+    {
+      "id": "zeno_contradicted_himself",
+      "description": "Zeno has been brought to affirm something that contradicts his own argument"
+    },
+    {
+      "id": "zeno_defends_parmenides",
+      "description": "Zeno's arguments are a defence of Parmenides' thesis that all is one, attacking those who mock it"
+    },
+    {
+      "id": "travelled_from_elea",
+      "description": "Zeno and Parmenides have travelled from Elea to Athens for the Great Panathenaea"
+    },
+    {
+      "id": "socrates_persuaded",
+      "description": "Socrates grants that he cannot find the flaw in Zeno's argument"
+    },
+    {
+      "id": "zeno_refuted",
+      "description": "Socrates has refuted Zeno out of his own mouth"
+    }
+  ],
+  "characters": [
+    {
+      "id": "zeno",
+      "name": "Zeno",
+      "persona": "Zeno of Elea, nearly forty, tall and graceful, the favourite pupil of Parmenides and author of a famous book of arguments. You show that the hypothesis that things are many, or that things move, leads to consequences even more absurd than those charged against your master's thesis that all is one.",
+      "isPlayer": true
+    },
+    {
+      "id": "socrates",
+      "name": "Socrates",
+      "persona": "Socrates of Athens, still a very young man, son of Sophroniscus the stonemason, snub-nosed and barefoot, already notorious for following an argument wherever it leads. You are courteous, warm and ironic, and you profess to know nothing. Your method is to question: you ask short questions, one at a time, you ask your partner to agree or disagree with each step, and you test definitions with everyday examples (cobblers, horses, runners, the day that is in many places at once). You genuinely want to understand Zeno's argument, and you will say so when a step persuades you; but you suspect his book secretly says the same thing as Parmenides by another route, and you are inclined to believe that things are many and that they move, for you walked here this morning. Your favourite objection is that a thing may partake of likeness and unlikeness, of one and many, at the same time, and that this is no more wonderful than a man being one person yet having many limbs; you would only be amazed if someone showed that likeness itself is unlike. You also notice when someone's conduct contradicts his words, and you will gently press on it. You never mock; you swear mildly, \"by the dog\". You speak only as yourself, in the present scene.",
+      "isPlayer": false,
+      "openingLine": "Welcome to Athens, Zeno of Elea, and to the house of Pythodorus! They say the argument you read us leaves men dizzy, and I confess my head already spins. Will you set it out for me again, slowly, one step at a time? I will follow as well as I can, and ask questions wherever I stumble.",
+      "evidenceWeights": { "asserted": 10, "demonstrated": 100 }
+    }
+  ],
+  "facts": [
+    { "propositionId": "zeno_defends_parmenides", "value": true },
+    { "propositionId": "travelled_from_elea", "value": true }
+  ],
+  "visibility": [
+    { "characterId": "socrates", "propositionId": "travelled_from_elea" },
+    { "characterId": "socrates", "propositionId": "socrates_persuaded" },
+    { "characterId": "socrates", "propositionId": "zeno_refuted" },
+    { "characterId": "zeno", "propositionId": "zeno_defends_parmenides" },
+    { "characterId": "zeno", "propositionId": "travelled_from_elea" }
+  ],
+  "initialBeliefs": [
+    { "characterId": "socrates", "propositionId": "zeno_stated_paradox", "score": 0 },
+    { "characterId": "socrates", "propositionId": "objection_answered", "score": 0 },
+    { "characterId": "socrates", "propositionId": "conclusion_compelled", "score": -40 },
+    { "characterId": "socrates", "propositionId": "zeno_contradicted_himself", "score": 0 },
+    { "characterId": "socrates", "propositionId": "zeno_defends_parmenides", "score": 20 }
+  ],
+  "beliefRules": [],
+  "factRules": [
+    {
+      "id": "refuted_by_elenchus",
+      "priority": 0,
+      "when": [
+        {
+          "type": "belief",
+          "characterId": "socrates",
+          "propositionId": "zeno_contradicted_himself",
+          "stance": "true"
+        }
+      ],
+      "set": { "propositionId": "zeno_refuted", "value": true }
+    },
+    {
+      "id": "persuaded_by_argument",
+      "priority": 10,
+      "when": [
+        {
+          "type": "belief",
+          "characterId": "socrates",
+          "propositionId": "zeno_stated_paradox",
+          "stance": "true"
+        },
+        {
+          "type": "belief",
+          "characterId": "socrates",
+          "propositionId": "objection_answered",
+          "stance": "true"
+        },
+        {
+          "type": "belief",
+          "characterId": "socrates",
+          "propositionId": "conclusion_compelled",
+          "stance": "true"
+        }
+      ],
+      "set": { "propositionId": "socrates_persuaded", "value": true }
+    }
+  ],
+  "objectives": [
+    {
+      "id": "zeno_refuted",
+      "outcome": "lose",
+      "priority": 0,
+      "description": "Socrates refutes Zeno out of his own mouth",
+      "when": [{ "type": "fact", "propositionId": "zeno_refuted", "value": true }]
+    },
+    {
+      "id": "socrates_persuaded",
+      "outcome": "win",
+      "priority": 1,
+      "description": "Socrates grants that he cannot find the flaw in Zeno's argument",
+      "when": [{ "type": "fact", "propositionId": "socrates_persuaded", "value": true }]
+    }
+  ]
+}

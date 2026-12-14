@@ -1,0 +1,18 @@
+{
+  "name": "@dialectic/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.346",
+    "@anthropic-ai/sdk": "1.14.0",
+    "@dialectic/shared": "workspace:*",
+    "@fastify/static": "11.0.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "fastify": "5.12.8",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
+  }
+}
